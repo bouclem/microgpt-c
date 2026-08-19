@@ -55,7 +55,7 @@
 #define N_EMBD 16
 #define N_HEAD 4
 #define N_LAYER 31
-#define BLOCK_SIZE 16
+#define BLOCK_SIZE 512
 #define HEAD_DIM (N_EMBD / N_HEAD)
 #define MLP_DIM (4 * N_EMBD)
 

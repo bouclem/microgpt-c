@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.2
+
+- Upgraded context window from 16 to 512 tokens (BLOCK_SIZE 16 -> 512)
+- System prompt now fully fits in context alongside user input and generation
+- Parameter count increased to ~105K (larger position embeddings)
+
 ## 1.1.1
 
 - Added system prompt to chat mode ("You are MicroGPT, a helpful assistant made in C. Be conversational and friendly.")

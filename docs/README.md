@@ -11,7 +11,7 @@ chat mode, GPU support (AMD ROCm/HIP), weight saving, and config.yaml.
 
 ## Features
 
-- ~97K parameter transformer (31 layers, 16-dim embeddings, 4 heads)
+- ~105K parameter transformer (31 layers, 16-dim embeddings, 4 heads, 512 context)
 - Trains on all `.txt` files in `data/` automatically
 - Saves weights to `.weight` — skips training on next launch
 - Interactive chat mode after training
@@ -110,7 +110,8 @@ A system prompt is prepended to the chat context to set the model's behavior:
 ## Model details
 
 - 31 transformer layers, 16-dim embeddings, 4 attention heads
-- ~97K parameters total
+- ~105K parameters total
+- 512-token context window
 - Character-level tokenization
 - RMS norm, squared ReLU activation, residual connections
 - Adam optimizer with cosine learning rate schedule
