@@ -10,16 +10,15 @@
   - Interactive prompt to talk to MicroGPT
   - `/quit` to exit chat mode
   - `/mode gpu` or `/mode cpu` to switch compute mode at runtime
-- Model scaled to ~32K parameters (N_LAYER 1 -> 10)
-- Training now loads all `.txt` files in `data/` directory automatically
-- Added `data/conversation.txt` with human-to-MicroGPT conversations
+  - Prints parameter count on startup
 - Added minimal YAML config parser (pure C, no dependencies)
+- Rewrote README from scratch
 
 ## 1.0.1
 
 - Scaled model parameters to ~32K (N_LAYER 1 -> 10)
-- Added `data/conversation.txt` with conversation data
-- Training loads all data files in `data/` instead of one hardcoded file
+- Added `data/conversation.txt` with human-to-MicroGPT conversations
+- Training loads all `.txt` files in `data/` directory automatically
 - Updated Makefile to not hardcode dataset names
 
 ## 1.0.0

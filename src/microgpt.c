@@ -1527,6 +1527,7 @@ int main(int argc, char **argv) {
   const float inv_t = 1.0f / temperature;
 
   printf("\nmode: %s\n", mg_mode == MG_MODE_GPU ? MG_GPU_NAME : "CPU");
+  printf("parameters: %d\n", num_params);
   printf("inference ready\n");
 
   infer_pack_weights();
