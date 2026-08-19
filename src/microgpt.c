@@ -91,6 +91,69 @@ static void load_all_data(const char *dir) {
 #endif
 }
 
+#define MG_MODE_CPU 0
+#define MG_MODE_GPU 1
+static int mg_mode = MG_MODE_CPU;
+
+static void trim(char *s) {
+  int len = (int)strlen(s);
+  while (len > 0 && (s[len-1] == '\n' || s[len-1] == '\r' || s[len-1] == ' ' || s[len-1] == '\t'))
+    s[--len] = 0;
+  int start = 0;
+  while (s[start] == ' ' || s[start] == '\t') start++;
+  if (start > 0) memmove(s, s + start, len - start + 1);
+}
+
+static void load_config(const char *filename) {
+  FILE *f = fopen(filename, "r");
+  if (!f) return;
+  char line[256];
+  while (fgets(line, sizeof(line), f)) {
+    trim(line);
+    if (line[0] == '#' || line[0] == 0) continue;
+    char *colon = strchr(line, ':');
+    if (!colon) continue;
+    *colon = 0;
+    char *key = line;
+    char *val = colon + 1;
+    trim(key);
+    trim(val);
+    if (strcmp(key, "mode") == 0) {
+      if (strcmp(val, "gpu") == 0) mg_mode = MG_MODE_GPU;
+      else mg_mode = MG_MODE_CPU;
+    }
+  }
+  fclose(f);
+}
+
+#ifdef MG_USE_HIP
+  #include <hip/hip_runtime.h>
+  #define MG_GPU_NAME "HIP/ROCm"
+static int gpu_check(void) {
+  int dev_count = 0;
+  hipGetDeviceCount(&dev_count);
+  if (dev_count < 1) {
+    fprintf(stderr, "No AMD GPU device found, falling back to CPU.\n");
+    mg_mode = MG_MODE_CPU;
+    return 0;
+  }
+  hipSetDevice(0);
+  hipDeviceProp_t prop;
+  hipGetDeviceProperties(&prop, 0);
+  printf("GPU device: %s\n", prop.name);
+  return 1;
+}
+#else
+  #define MG_GPU_NAME "none"
+static int gpu_check(void) {
+  if (mg_mode == MG_MODE_GPU) {
+    fprintf(stderr, "GPU mode not compiled in, falling back to CPU.\n");
+    mg_mode = MG_MODE_CPU;
+  }
+  return 0;
+}
+#endif
+
 #ifdef MG_SIMD_AVX2
   #include <immintrin.h>
 #else
@@ -1345,6 +1408,9 @@ static void adam_update(float *p, float *g, float *m, float *v, int sz,
 }
 
 int main(int argc, char **argv) {
+  load_config("config.yaml");
+  if (mg_mode == MG_MODE_GPU) gpu_check();
+
   if (argc > 1) {
     for (int i = 1; i < argc; i++)
       load_dataset(argv[i]);
@@ -1458,23 +1524,74 @@ int main(int argc, char **argv) {
   }
 
   float temperature = 0.5f;
-  printf("\ninference\n");
-
-  infer_pack_weights();
   const float inv_t = 1.0f / temperature;
 
-  for (int si = 0; si < 10; si++) {
-    int token_id = BOS;
+  printf("\nmode: %s\n", mg_mode == MG_MODE_GPU ? MG_GPU_NAME : "CPU");
+  printf("inference ready\n");
+
+  infer_pack_weights();
+
+  char input[512];
+  printf("\nchat mode (type /quit to exit, /mode gpu|cpu to switch)\n");
+
+  for (;;) {
+    printf("\n> ");
+    fflush(stdout);
+    if (!fgets(input, sizeof(input), stdin)) break;
+    trim(input);
+    if (input[0] == 0) continue;
+
+    if (strcmp(input, "/quit") == 0) {
+      printf("goodbye!\n");
+      break;
+    }
+    if (strncmp(input, "/mode", 5) == 0) {
+      char *arg = input + 5;
+      while (*arg == ' ') arg++;
+      if (strcmp(arg, "gpu") == 0) {
+        mg_mode = MG_MODE_GPU;
+        gpu_check();
+        printf("mode: %s\n", mg_mode == MG_MODE_GPU ? MG_GPU_NAME : "CPU");
+      } else if (strcmp(arg, "cpu") == 0) {
+        mg_mode = MG_MODE_CPU;
+        printf("mode: CPU\n");
+      } else {
+        printf("usage: /mode gpu|cpu\n");
+      }
+      continue;
+    }
+
+    int in_len = (int)strlen(input);
+    if (in_len > BLOCK_SIZE) in_len = BLOCK_SIZE;
+
+    int in_tokens[BLOCK_SIZE + 1];
+    in_tokens[0] = BOS;
+    for (int i = 0; i < in_len; i++) {
+      int id = char_to_id(input[i]);
+      in_tokens[i + 1] = (id >= 0) ? id : BOS;
+    }
+
+    memset(kv_keys, 0, sizeof(kv_keys));
+    memset(kv_vals, 0, sizeof(kv_vals));
+
+    int n = in_len + 1;
+    if (n > BLOCK_SIZE) n = BLOCK_SIZE;
+
+    float logits[LM_PAD_MAX];
+    for (int pos = 0; pos < n; pos++) {
+      gpt_forward_infer(in_tokens[pos], pos, logits);
+    }
+
+    int token_id = in_tokens[n - 1];
     char buf[BLOCK_SIZE + 1] = {0};
-    int len = 0;
-    for (int pos = 0; pos < BLOCK_SIZE; pos++) {
-      float logits[LM_PAD_MAX];
+    int blen = 0;
+    for (int pos = n; pos < BLOCK_SIZE; pos++) {
       gpt_forward_infer(token_id, pos, logits);
       token_id = sample_logits(logits, vocab_size, lm_pad, inv_t);
       if (token_id == BOS) break;
-      if (token_id < num_uchars) buf[len++] = uchars_arr[token_id];
+      if (token_id < num_uchars) buf[blen++] = uchars_arr[token_id];
     }
-    printf("sample %2d: %s\n", si + 1, buf);
+    printf("MicroGPT: %s\n", buf);
     memset(kv_keys, 0, sizeof(kv_keys));
     memset(kv_vals, 0, sizeof(kv_vals));
   }
@@ -1496,7 +1613,9 @@ int main(int argc, char **argv) {
   }
 
   double elapsed = now_s() - t0;
-  printf("  c fp32+%s %14.0f tok/sec\n", MG_SIMD_NAME, emitted / elapsed);
+  printf("  c fp32+%s %14.0f tok/sec\n",
+         mg_mode == MG_MODE_GPU ? MG_GPU_NAME : MG_SIMD_NAME,
+         emitted / elapsed);
 
   free(wte);
   free(d_wte);

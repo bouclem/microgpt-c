@@ -17,17 +17,20 @@ CFLAGS  ?= -O3 $(ARCHFLAGS) -ffast-math -Wall
 LDLIBS  := -lm
 BIN     := microgpt
 SRC     := src/microgpt.c
-DATA    := data/names.txt data/maths.txt data/conversation.txt
 
 all: $(BIN)
 
 $(BIN): $(SRC)
 	$(CC) $(CFLAGS) -o $@ $< $(LDLIBS)
 
+# GPU build for AMD ROCm/HIP (requires ROCm installed)
+gpu: $(SRC)
+	hipcc $(CFLAGS) -DMG_USE_HIP -o $(BIN) $< -lm -lhip_runtime
+
 run: $(BIN)
 	./$(BIN)
 
 clean:
-	rm -rf $(BIN) *.o *.dSYM
+	rm -rf $(BIN) *.o *.dSYM *.exe
 
-.PHONY: all run clean
+.PHONY: all run clean gpu

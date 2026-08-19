@@ -3,8 +3,8 @@
 The most atomic way to train and inference a GPT in pure, dependency-free C.
 
 A character-level transformer with forward pass, backprop, Adam and
-sampling, in one C file with nothing beyond libc. It trains on ~32k names
-in a couple of seconds and generates new ones.
+sampling, in one C file with nothing beyond libc. It trains on all `.txt`
+files in the `data/` directory in a couple of seconds and generates text.
 
 ## this is a fork of [microgpt-c](https://github.com/vixhal-baraiya/microgpt-c)
 so dont say it's mine, it's not !
@@ -16,14 +16,45 @@ also i might modify and add more thing such as data or param
 make run
 ```
 
-Or run it directly, on any corpus with one item per line:
+This trains on all `.txt` files in `data/` and drops you into chat mode.
+
+Or run it directly on specific files:
 
 ```bash
-./microgpt data/names.txt
+./microgpt data/conversation.txt data/maths.txt
 ```
 
 Builds on macOS, Linux and Windows (MSYS2), on ARM64 with NEON and x86-64
 with AVX2. The Makefile picks the flags for the host.
+
+### GPU mode (AMD ROCm/HIP)
+
+To build with AMD GPU support via HIP/ROCm:
+
+```bash
+make gpu
+./microgpt
+```
+
+Requires ROCm installed. Set `mode: gpu` in `config.yaml` or use `/mode gpu`
+in chat mode to switch at runtime. Falls back to CPU if no GPU is found.
+
+### Configuration
+
+Edit `config.yaml` to set the compute mode:
+
+```yaml
+mode: cpu   # or gpu
+```
+
+### Chat mode
+
+After training, you enter chat mode. Type anything to talk to MicroGPT.
+
+CLI commands:
+- `/quit` — exit chat mode
+- `/mode gpu` — switch to GPU mode
+- `/mode cpu` — switch to CPU mode
 
 ```
 step 5000 / 20000 | loss 2.6036  (avg 2.2940)
@@ -31,26 +62,22 @@ step 10000 / 20000 | loss 1.9639  (avg 2.2564)
 step 15000 / 20000 | loss 2.7007  (avg 2.2151)
 step 20000 / 20000 | loss 2.3463  (avg 2.2201)
 
-inference
-sample  1: kayley
-sample  2: maria
-sample  3: arana
-sample  4: shayan
-sample  5: jayden
-sample  6: saria
-sample  7: kaylen
-sample  8: amari
-sample  9: alina
-sample 10: mailyn
-  c fp32+NEON       10168430 tok/sec
+mode: CPU
+inference ready
+
+chat mode (type /quit to exit, /mode gpu|cpu to switch)
+
+> Hello MicroGPT
+MicroGPT: ...
+> /quit
+goodbye!
+  c fp32+AVX2     6927775 tok/sec
 ```
 
 ## Notes
 
-The model has 4192 parameters and generalises rather than memorises.
-Trained on 20000 of the 32033 names, it scores 2.2054 nats per character
-on those and 2.2039 on the 12033 it never saw, beating an interpolated
-trigram that has nearly five times as many parameters.
+The model has ~32K parameters (10 layers, 16-dim embeddings, 4 heads)
+and generalises rather than memorises.
 
 Training and inference use separate forward passes. `gpt_forward` stores
 activations for backprop; `gpt_forward_infer` is a specialised

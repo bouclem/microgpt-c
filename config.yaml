@@ -1,0 +1,3 @@
+# microGPT-C configuration
+# mode: cpu or gpu (AMD ROCm/HIP)
+mode: cpu
