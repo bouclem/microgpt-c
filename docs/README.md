@@ -1,17 +1,17 @@
 # microGPT-C (fork)
 
 A character-level GPT transformer in pure, dependency-free C.
-Forward pass, backprop, Adam optimizer, and sampling — all in one file,
+Forward pass, backprop, Adam optimizer, and sampling — all in C,
 nothing beyond libc.
 
 This is a fork of [microgpt-c](https://github.com/vixhal-baraiya/microgpt-c).
 All credit for the original implementation goes to the original author.
-This fork adds: larger model (~48K params), multi-file data loading,
+This fork adds: larger model (~97K params), modular source files,
 chat mode, GPU support (AMD ROCm/HIP), weight saving, and config.yaml.
 
 ## Features
 
-- ~48K parameter transformer (15 layers, 16-dim embeddings, 4 heads)
+- ~97K parameter transformer (31 layers, 16-dim embeddings, 4 heads)
 - Trains on all `.txt` files in `data/` automatically
 - Saves weights to `.weight` — skips training on next launch
 - Interactive chat mode after training
@@ -100,14 +100,15 @@ Put any `.txt` file in the `data/` directory — one document per line.
 The model trains on all of them automatically.
 
 Current data files:
-- `data/names.txt` — names
+- `data/names.txt` — identity prompt
 - `data/maths.txt` — simple math equations
 - `data/conversation.txt` — human-to-MicroGPT conversations
+- `data/english.txt` — varied English sentences and phrases
 
 ## Model details
 
-- 15 transformer layers, 16-dim embeddings, 4 attention heads
-- ~48K parameters total
+- 31 transformer layers, 16-dim embeddings, 4 attention heads
+- ~97K parameters total
 - Character-level tokenization
 - RMS norm, squared ReLU activation, residual connections
 - Adam optimizer with cosine learning rate schedule
@@ -117,6 +118,17 @@ Training and inference use separate forward passes. `gpt_forward` stores
 activations for backprop; `gpt_forward_infer` is a specialised
 single-token path whose logits match it to within fp32 rounding.
 See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for details.
+
+## Source structure
+
+| File | Responsibility |
+|------|---------------|
+| `src/microgpt.h` | Shared header: constants, globals, structs, prototypes |
+| `src/microgpt.c` | Model core: SIMD kernels, forward/backward, init, inference |
+| `src/data.c` | Data loading and tokenizer |
+| `src/train.c` | Training loop, Adam optimizer, weight save/load |
+| `src/infer.c` | Chat loop and benchmark |
+| `src/main.c` | Entry point, config loading, orchestration |
 
 ## License
 

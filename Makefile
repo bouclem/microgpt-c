@@ -16,18 +16,19 @@ endif
 CFLAGS  ?= -O3 $(ARCHFLAGS) -ffast-math -Wall
 LDLIBS  := -lm
 BIN     := microgpt
-SRC     := src/microgpt.c
+SRC     := src/microgpt.c src/data.c src/train.c src/infer.c src/main.c
+HDR     := src/microgpt.h
 
 all: $(BIN)
 
-$(BIN): $(SRC)
-	$(CC) $(CFLAGS) -o $@ $< $(LDLIBS)
+$(BIN): $(SRC) $(HDR)
+	$(CC) $(CFLAGS) -o $@ $(SRC) $(LDLIBS)
 
 # GPU build for AMD ROCm/HIP (requires ROCm installed)
 # On Windows with Python ROCm SDK, set ROCM_PATH if auto-detection fails
 ROCM_PATH ?= C:/Users/Utilisateur/AppData/Local/Programs/Python/Python312/Lib/site-packages/_rocm_sdk_devel
-gpu: $(SRC)
-	hipcc $(CFLAGS) -DMG_USE_HIP -D__HIP_PLATFORM_AMD__ -I"$(ROCM_PATH)/include" -L"$(ROCM_PATH)/lib" -o $(BIN).exe $< -lamdhip64
+gpu: $(SRC) $(HDR)
+	hipcc $(CFLAGS) -DMG_USE_HIP -D__HIP_PLATFORM_AMD__ -I"$(ROCM_PATH)/include" -L"$(ROCM_PATH)/lib" -o $(BIN).exe $(SRC) -lamdhip64
 
 run: $(BIN)
 	./$(BIN)

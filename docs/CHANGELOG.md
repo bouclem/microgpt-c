@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.0
+
+- Refactored `microgpt.c` into modular source files:
+  - `src/microgpt.h`: shared header with constants, globals, structs, prototypes
+  - `src/microgpt.c`: model core (SIMD kernels, forward/backward, init, inference)
+  - `src/data.c`: data loading and tokenizer
+  - `src/train.c`: training loop, Adam optimizer, weight save/load
+  - `src/infer.c`: chat loop and benchmark
+  - `src/main.c`: entry point, config loading, orchestration
+- Scaled model to ~97K parameters (N_LAYER 15 -> 31)
+- Added `data/english.txt` with 200+ lines of varied English text
+- Updated Makefile for multi-file compilation
+- Fixed NaN during training with 31 layers (replaced `fexpf` with `expf` in training forward pass, lowered learning rate from 3e-3 to 1e-3, added NaN guard)
+- Updated README for 1.1.0
+
 ## 1.0.4
 
 - Fixed `/mode gpu` in chat mode (now properly falls back to CPU with a message when GPU not compiled in)

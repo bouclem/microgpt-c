@@ -1,13 +1,3 @@
-#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__)
-  #define MG_SIMD_AVX2 1
-  #define MG_SIMD_NAME "AVX2"
-#elif defined(__aarch64__) || defined(_M_ARM64)
-  #define MG_SIMD_NEON 1
-  #define MG_SIMD_NAME "NEON"
-#else
-  #error "microGPT-C requires x86-64 (AVX2) or AArch64 (NEON)"
-#endif
-
 #ifndef _MSC_VER
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC optimize("O3,unroll-loops")
@@ -17,85 +7,52 @@
 #endif
 #endif
 
-#include <math.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#ifdef _WIN32
-  #define WIN32_LEAN_AND_MEAN
-  #include <windows.h>
-  static double now_s(void) {
-    LARGE_INTEGER freq, cnt;
-    QueryPerformanceFrequency(&freq);
-    QueryPerformanceCounter(&cnt);
-    return (double)cnt.QuadPart / (double)freq.QuadPart;
-  }
-#else
-  #include <time.h>
-  static double now_s(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return ts.tv_sec + ts.tv_nsec * 1e-9;
-  }
-#endif
-#ifdef _WIN32
-  #include <malloc.h>
-  #define MG_ALIGNED_ALLOC(a, n) _aligned_malloc((n), (a))
-  #define MG_ALIGNED_FREE(p)     _aligned_free(p)
-#else
-  #include <dirent.h>
-  #define MG_ALIGNED_ALLOC(a, n) aligned_alloc((a), (n))
-  #define MG_ALIGNED_FREE(p)     free(p)
+#include "microgpt.h"
+
+#ifdef MG_USE_HIP
+  #include <hip/hip_runtime.h>
 #endif
 
-static int has_txt_ext(const char *name) {
-  int len = (int)strlen(name);
-  return len > 4 && strcmp(name + len - 4, ".txt") == 0;
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+unsigned long long rng_state = 42;
+
+static unsigned long long rng_next(void) {
+  rng_state ^= rng_state << 13;
+  rng_state ^= rng_state >> 7;
+  rng_state ^= rng_state << 17;
+  return rng_state;
 }
 
-static void load_dataset(const char *filename);
-
-static void load_all_data(const char *dir) {
-#ifdef _WIN32
-  char pattern[MAX_PATH];
-  snprintf(pattern, sizeof(pattern), "%s\\*", dir);
-  WIN32_FIND_DATA fd;
-  HANDLE h = FindFirstFileA(pattern, &fd);
-  if (h == INVALID_HANDLE_VALUE) {
-    fprintf(stderr, "Cannot open directory %s\n", dir);
-    exit(1);
-  }
-  do {
-    if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-    if (!has_txt_ext(fd.cFileName)) continue;
-    char path[MAX_PATH];
-    snprintf(path, sizeof(path), "%s/%s", dir, fd.cFileName);
-    load_dataset(path);
-  } while (FindNextFileA(h, &fd));
-  FindClose(h);
-#else
-  DIR *d = opendir(dir);
-  if (!d) {
-    fprintf(stderr, "Cannot open directory %s\n", dir);
-    exit(1);
-  }
-  struct dirent *ent;
-  while ((ent = readdir(d)) != NULL) {
-    if (ent->d_name[0] == '.') continue;
-    if (!has_txt_ext(ent->d_name)) continue;
-    char path[1024];
-    snprintf(path, sizeof(path), "%s/%s", dir, ent->d_name);
-    load_dataset(path);
-  }
-  closedir(d);
-#endif
+double rng_uniform(void) {
+  return (rng_next() >> 11) * (1.0 / 9007199254740992.0);
 }
 
-#define MG_MODE_CPU 0
-#define MG_MODE_GPU 1
-static int mg_mode = MG_MODE_CPU;
+float rng_gauss(float mean, float std) {
+  double u1 = rng_uniform(), u2 = rng_uniform();
+  if (u1 < 1e-30)
+    u1 = 1e-30;
+  return mean + std * (float)(sqrt(-2.0 * log(u1)) * cos(2.0 * M_PI * u2));
+}
 
-static void trim(char *s) {
+void shuffle_ints(int *arr, int n) {
+  for (int i = n - 1; i > 0; i--) {
+    int j = (int)(rng_uniform() * (i + 1));
+    int tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+}
+
+float fexpf(float x) {
+  union { float f; int i; } u;
+  u.i = (int)(12102203.1615614f * x * 1.4426950408f) + 1065353216;
+  return u.f;
+}
+
+void trim(char *s) {
   int len = (int)strlen(s);
   while (len > 0 && (s[len-1] == '\n' || s[len-1] == '\r' || s[len-1] == ' ' || s[len-1] == '\t'))
     s[--len] = 0;
@@ -104,32 +61,8 @@ static void trim(char *s) {
   if (start > 0) memmove(s, s + start, len - start + 1);
 }
 
-static void load_config(const char *filename) {
-  FILE *f = fopen(filename, "r");
-  if (!f) return;
-  char line[256];
-  while (fgets(line, sizeof(line), f)) {
-    trim(line);
-    if (line[0] == '#' || line[0] == 0) continue;
-    char *colon = strchr(line, ':');
-    if (!colon) continue;
-    *colon = 0;
-    char *key = line;
-    char *val = colon + 1;
-    trim(key);
-    trim(val);
-    if (strcmp(key, "mode") == 0) {
-      if (strcmp(val, "gpu") == 0) mg_mode = MG_MODE_GPU;
-      else mg_mode = MG_MODE_CPU;
-    }
-  }
-  fclose(f);
-}
-
 #ifdef MG_USE_HIP
-  #include <hip/hip_runtime.h>
-  #define MG_GPU_NAME "HIP/ROCm"
-static int gpu_check(void) {
+int gpu_check(void) {
   int dev_count = 0;
   hipGetDeviceCount(&dev_count);
   if (dev_count < 1) {
@@ -144,8 +77,7 @@ static int gpu_check(void) {
   return 1;
 }
 #else
-  #define MG_GPU_NAME "GPU (not compiled in)"
-static int gpu_check(void) {
+int gpu_check(void) {
   if (mg_mode == MG_MODE_GPU) {
     fprintf(stderr, "GPU mode not compiled in, falling back to CPU.\n");
     fprintf(stderr, "Build with 'make gpu' to enable AMD ROCm/HIP support.\n");
@@ -155,136 +87,32 @@ static int gpu_check(void) {
 }
 #endif
 
-#ifdef MG_SIMD_AVX2
-  #include <immintrin.h>
-#else
-  #include <arm_neon.h>
-#endif
+int mg_mode = MG_MODE_CPU;
 
-static __attribute__((always_inline)) inline float fexpf(float x) {
-  union { float f; int i; } u;
-  u.i = (int)(12102203.1615614f * x * 1.4426950408f) + 1065353216;
-  return u.f;
-}
+float *wte, *d_wte;
+float *wpe, *d_wpe;
+float *lm_head, *d_lm_head;
 
-#ifndef M_PI
-#define M_PI 3.14159265358979323846
-#endif
+float *attn_wq[N_LAYER], *d_attn_wq[N_LAYER];
+float *attn_wk[N_LAYER], *d_attn_wk[N_LAYER];
+float *attn_wv[N_LAYER], *d_attn_wv[N_LAYER];
+float *attn_wo[N_LAYER], *d_attn_wo[N_LAYER];
+float *mlp_fc1[N_LAYER], *d_mlp_fc1[N_LAYER];
+float *mlp_fc2[N_LAYER], *d_mlp_fc2[N_LAYER];
 
-static unsigned long long rng_state = 42;
+float *adam_m_wte, *adam_v_wte;
+float *adam_m_wpe, *adam_v_wpe;
+float *adam_m_lm, *adam_v_lm;
+float *adam_m_wq[N_LAYER], *adam_v_wq[N_LAYER];
+float *adam_m_wk[N_LAYER], *adam_v_wk[N_LAYER];
+float *adam_m_wv[N_LAYER], *adam_v_wv[N_LAYER];
+float *adam_m_wo[N_LAYER], *adam_v_wo[N_LAYER];
+float *adam_m_fc1[N_LAYER], *adam_v_fc1[N_LAYER];
+float *adam_m_fc2[N_LAYER], *adam_v_fc2[N_LAYER];
 
-static unsigned long long rng_next(void) {
-  rng_state ^= rng_state << 13;
-  rng_state ^= rng_state >> 7;
-  rng_state ^= rng_state << 17;
-  return rng_state;
-}
+int num_params = 0;
 
-static double rng_uniform(void) {
-  return (rng_next() >> 11) * (1.0 / 9007199254740992.0);
-}
-
-static float rng_gauss(float mean, float std) {
-  double u1 = rng_uniform(), u2 = rng_uniform();
-  if (u1 < 1e-30)
-    u1 = 1e-30;
-  return mean + std * (float)(sqrt(-2.0 * log(u1)) * cos(2.0 * M_PI * u2));
-}
-
-static void shuffle_ints(int *arr, int n) {
-  for (int i = n - 1; i > 0; i--) {
-    int j = (int)(rng_uniform() * (i + 1));
-    int tmp = arr[i];
-    arr[i] = arr[j];
-    arr[j] = tmp;
-  }
-}
-
-#define MAX_DOCS 85000
-#define MAX_DOC_LEN 512
-#define MAX_CHARS 128
-
-static char docs[MAX_DOCS][MAX_DOC_LEN];
-static int num_docs = 0;
-
-static void load_dataset(const char *filename) {
-  FILE *f = fopen(filename, "r");
-  if (!f) {
-    fprintf(stderr, "Cannot open %s\n", filename);
-    exit(1);
-  }
-  char line[256];
-  while (fgets(line, sizeof(line), f) && num_docs < MAX_DOCS) {
-    int len = (int)strlen(line);
-    while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r'))
-      line[--len] = 0;
-    if (len > 0) {
-      strncpy(docs[num_docs], line, MAX_DOC_LEN - 1);
-      docs[num_docs][MAX_DOC_LEN - 1] = 0;
-      num_docs++;
-    }
-  }
-  fclose(f);
-}
-
-static char uchars_arr[MAX_CHARS];
-static int vocab_size, BOS, num_uchars = 0;
-
-static int char_to_id(char c) {
-  for (int i = 0; i < num_uchars; i++)
-    if (uchars_arr[i] == c)
-      return i;
-  return -1;
-}
-
-static int cmp_char(const void *a, const void *b) {
-  return *(const char *)a - *(const char *)b;
-}
-
-static void build_tokenizer(void) {
-  int seen[256] = {0};
-  for (int d = 0; d < num_docs; d++)
-    for (int i = 0; docs[d][i]; i++)
-      seen[(unsigned char)docs[d][i]] = 1;
-  for (int i = 0; i < 256; i++)
-    if (seen[i])
-      uchars_arr[num_uchars++] = (char)i;
-  qsort(uchars_arr, num_uchars, sizeof(char), cmp_char);
-  BOS = num_uchars;
-  vocab_size = num_uchars + 1;
-}
-
-#define N_EMBD 16
-#define N_HEAD 4
-#define N_LAYER 15
-#define BLOCK_SIZE 16
-#define HEAD_DIM (N_EMBD / N_HEAD)
-#define MLP_DIM (4 * N_EMBD)
-
-static float *wte, *d_wte;
-static float *wpe, *d_wpe;
-static float *lm_head, *d_lm_head;
-
-static float *attn_wq[N_LAYER], *d_attn_wq[N_LAYER];
-static float *attn_wk[N_LAYER], *d_attn_wk[N_LAYER];
-static float *attn_wv[N_LAYER], *d_attn_wv[N_LAYER];
-static float *attn_wo[N_LAYER], *d_attn_wo[N_LAYER];
-static float *mlp_fc1[N_LAYER], *d_mlp_fc1[N_LAYER];
-static float *mlp_fc2[N_LAYER], *d_mlp_fc2[N_LAYER];
-
-static float *adam_m_wte, *adam_v_wte;
-static float *adam_m_wpe, *adam_v_wpe;
-static float *adam_m_lm, *adam_v_lm;
-static float *adam_m_wq[N_LAYER], *adam_v_wq[N_LAYER];
-static float *adam_m_wk[N_LAYER], *adam_v_wk[N_LAYER];
-static float *adam_m_wv[N_LAYER], *adam_v_wv[N_LAYER];
-static float *adam_m_wo[N_LAYER], *adam_v_wo[N_LAYER];
-static float *adam_m_fc1[N_LAYER], *adam_v_fc1[N_LAYER];
-static float *adam_m_fc2[N_LAYER], *adam_v_fc2[N_LAYER];
-
-static int num_params = 0;
-
-static float *make_param(int size, float std) {
+float *make_param(int size, float std) {
   float *p = (float *)calloc(size, sizeof(float));
   for (int i = 0; i < size; i++)
     p[i] = rng_gauss(0, std);
@@ -292,11 +120,11 @@ static float *make_param(int size, float std) {
   return p;
 }
 
-static float *make_zero(int size) {
+float *make_zero(int size) {
   return (float *)calloc(size, sizeof(float));
 }
 
-static void init_params(void) {
+void init_params(void) {
   int es = vocab_size * N_EMBD, ps = BLOCK_SIZE * N_EMBD;
   int as = N_EMBD * N_EMBD, ms = MLP_DIM * N_EMBD;
   wte = make_param(es, 0.02f);
@@ -340,30 +168,13 @@ static void init_params(void) {
   printf("num params: %d\n", num_params);
 }
 
-typedef struct {
-  float x_embed[N_EMBD];
-  float rms_scale_init;
-  float x_in[N_LAYER][N_EMBD];
-  float xn_attn[N_LAYER][N_EMBD];
-  float rms_scale_attn[N_LAYER];
-  float q[N_LAYER][N_EMBD];
-  float aw[N_LAYER][N_HEAD][BLOCK_SIZE];
-  float attn_out[N_LAYER][N_EMBD];
-  float x_mid[N_LAYER][N_EMBD];
-  float xn_mlp[N_LAYER][N_EMBD];
-  float rms_scale_mlp[N_LAYER];
-  float mlp_pre[N_LAYER][MLP_DIM];
-  float mlp_post[N_LAYER][MLP_DIM];
-  float x_out[N_EMBD];
-} PosActs;
+PosActs saved[BLOCK_SIZE];
+float saved_probs[BLOCK_SIZE][MAX_CHARS + 1];
 
-static PosActs saved[BLOCK_SIZE];
-static float saved_probs[BLOCK_SIZE][MAX_CHARS + 1];
-
-static float kv_keys[N_LAYER][BLOCK_SIZE][N_EMBD];
-static float kv_vals[N_LAYER][BLOCK_SIZE][N_EMBD];
-static float dk_accum[N_LAYER][BLOCK_SIZE][N_EMBD];
-static float dv_accum[N_LAYER][BLOCK_SIZE][N_EMBD];
+float kv_keys[N_LAYER][BLOCK_SIZE][N_EMBD];
+float kv_vals[N_LAYER][BLOCK_SIZE][N_EMBD];
+float dk_accum[N_LAYER][BLOCK_SIZE][N_EMBD];
+float dv_accum[N_LAYER][BLOCK_SIZE][N_EMBD];
 
 #ifdef MG_SIMD_AVX2
 
@@ -505,7 +316,7 @@ static __attribute__((always_inline)) inline float rmsnorm_fwd(const float *x, i
   return sc;
 }
 
-static __attribute__((always_inline)) inline void softmax_fwd_precise(const float *logits, int n, float *probs) {
+__attribute__((always_inline)) inline void softmax_fwd_precise(const float *logits, int n, float *probs) {
   float mx = logits[0];
   for (int i = 1; i < n; i++) if (logits[i] > mx) mx = logits[i];
   float sum = 0;
@@ -546,7 +357,7 @@ static inline void rmsnorm_bwd(const float *x, float scale, const float *dout,
     dx[i] += scale * dout[i] - coeff * x[i] * dot;
 }
 
-static void gpt_forward(int token_id, int pos_id, float *logits_out,
+void gpt_forward(int token_id, int pos_id, float *logits_out,
                         PosActs *act) {
   float x[N_EMBD], tmp[MLP_DIM > N_EMBD ? MLP_DIM : N_EMBD];
 
@@ -586,7 +397,7 @@ static void gpt_forward(int token_id, int pos_id, float *logits_out,
           mx = al[tt];
       float sm = 0;
       for (int tt = 0; tt < seq_len; tt++) {
-        al[tt] = fexpf(al[tt] - mx);
+        al[tt] = expf(al[tt] - mx);
         sm += al[tt];
       }
       float inv = 1.0f / sm;
@@ -630,10 +441,7 @@ static void gpt_forward(int token_id, int pos_id, float *logits_out,
   linear_fwd(x, lm_head, vocab_size, N_EMBD, logits_out);
 }
 
-#define LM_PAD_MAX ((((MAX_CHARS + 1) + 3) / 4) * 4)
-#define ATTN_SCALE (0.5f)
-
-static int lm_pad = LM_PAD_MAX;
+int lm_pad = LM_PAD_MAX;
 
 #ifdef MG_SIMD_NEON
 
@@ -665,7 +473,7 @@ static __attribute__((always_inline)) inline float hmax128(__m128 v) {
 
 #endif
 
-static int sample_logits(float *restrict logits, int n, int npad, float inv_t) {
+int sample_logits(float *restrict logits, int n, int npad, float inv_t) {
   float p[LM_PAD_MAX];
   float sum;
 #ifdef MG_SIMD_NEON
@@ -734,17 +542,11 @@ static void pack_t(const float *src, float *dst, int nout, int nin) {
       dst[(size_t)c * nout + r] = src[(size_t)r * nin + c];
 }
 
-typedef struct {
-  float xin[N_EMBD];
-  float q[N_EMBD];
-  float k[N_EMBD];
-  float v[N_EMBD];
-} PreTok;
+PreTok *pretok;
 
-static PreTok *pretok;
 static void build_pretok(void);
 
-static void infer_pack_weights(void) {
+void infer_pack_weights(void) {
   lm_pad = ((vocab_size + 3) / 4) * 4;
   for (int li = 0; li < N_LAYER; li++) {
     pack_t(attn_wq[li], iw_q[li],  N_EMBD,  N_EMBD);
@@ -1028,7 +830,7 @@ static void build_pretok(void) {
 
 #ifdef MG_SIMD_NEON
 
-static void gpt_forward_infer(int token_id, int pos_id, float *restrict logits_out) {
+void gpt_forward_infer(int token_id, int pos_id, float *restrict logits_out) {
   float x[N_EMBD], xn[N_EMBD], xin[N_EMBD];
   float q[N_EMBD];
 
@@ -1160,7 +962,7 @@ static void gpt_forward_infer(int token_id, int pos_id, float *restrict logits_o
 
 #else
 
-static void gpt_forward_infer(int token_id, int pos_id, float *restrict logits_out) {
+void gpt_forward_infer(int token_id, int pos_id, float *restrict logits_out) {
   float x[N_EMBD], xn[N_EMBD], xin[N_EMBD];
   float q[N_EMBD];
 
@@ -1291,7 +1093,7 @@ static void gpt_forward_infer(int token_id, int pos_id, float *restrict logits_o
 
 #endif
 
-static void gpt_backward(int n, const int *tokens, const int *targets) {
+void gpt_backward(int n, const int *tokens, const int *targets) {
   memset(dk_accum, 0, sizeof(dk_accum));
   memset(dv_accum, 0, sizeof(dv_accum));
   float inv_n = 1.0f / n;
@@ -1396,328 +1198,3 @@ static void gpt_backward(int n, const int *tokens, const int *targets) {
   }
 }
 
-static void adam_update(float *p, float *g, float *m, float *v, int sz,
-                        float lr, float b1, float b2, float eps, int step) {
-  float b1c = 1.0f - powf(b1, step + 1);
-  float b2c = 1.0f - powf(b2, step + 1);
-  for (int i = 0; i < sz; i++) {
-    m[i] = b1 * m[i] + (1 - b1) * g[i];
-    v[i] = b2 * v[i] + (1 - b2) * g[i] * g[i];
-    p[i] -= lr * (m[i] / b1c) / (sqrtf(v[i] / b2c) + eps);
-    g[i] = 0;
-  }
-}
-
-#define WEIGHT_FILE ".weight"
-
-static void save_weights(void) {
-  FILE *f = fopen(WEIGHT_FILE, "wb");
-  if (!f) { fprintf(stderr, "Cannot save weights\n"); return; }
-  int es = vocab_size * N_EMBD, ps = BLOCK_SIZE * N_EMBD;
-  int as = N_EMBD * N_EMBD, ms = MLP_DIM * N_EMBD;
-  fwrite(&vocab_size, sizeof(int), 1, f);
-  fwrite(&num_uchars, sizeof(int), 1, f);
-  fwrite(&BOS, sizeof(int), 1, f);
-  fwrite(uchars_arr, sizeof(char), MAX_CHARS, f);
-  fwrite(wte, sizeof(float), es, f);
-  fwrite(wpe, sizeof(float), ps, f);
-  fwrite(lm_head, sizeof(float), es, f);
-  for (int l = 0; l < N_LAYER; l++) {
-    fwrite(attn_wq[l], sizeof(float), as, f);
-    fwrite(attn_wk[l], sizeof(float), as, f);
-    fwrite(attn_wv[l], sizeof(float), as, f);
-    fwrite(attn_wo[l], sizeof(float), as, f);
-    fwrite(mlp_fc1[l], sizeof(float), ms, f);
-    fwrite(mlp_fc2[l], sizeof(float), ms, f);
-  }
-  fclose(f);
-  printf("weights saved to %s\n", WEIGHT_FILE);
-}
-
-static int load_weights(void) {
-  FILE *f = fopen(WEIGHT_FILE, "rb");
-  if (!f) return 0;
-  int vs, nu, bos;
-  if (fread(&vs, sizeof(int), 1, f) != 1) { fclose(f); return 0; }
-  if (fread(&nu, sizeof(int), 1, f) != 1) { fclose(f); return 0; }
-  if (fread(&bos, sizeof(int), 1, f) != 1) { fclose(f); return 0; }
-  if (fread(uchars_arr, sizeof(char), MAX_CHARS, f) != MAX_CHARS) { fclose(f); return 0; }
-  vocab_size = vs;
-  num_uchars = nu;
-  BOS = bos;
-  int es = vocab_size * N_EMBD, ps = BLOCK_SIZE * N_EMBD;
-  int as = N_EMBD * N_EMBD, ms = MLP_DIM * N_EMBD;
-  if (fread(wte, sizeof(float), es, f) != (size_t)es) { fclose(f); return 0; }
-  if (fread(wpe, sizeof(float), ps, f) != (size_t)ps) { fclose(f); return 0; }
-  if (fread(lm_head, sizeof(float), es, f) != (size_t)es) { fclose(f); return 0; }
-  for (int l = 0; l < N_LAYER; l++) {
-    if (fread(attn_wq[l], sizeof(float), as, f) != (size_t)as) { fclose(f); return 0; }
-    if (fread(attn_wk[l], sizeof(float), as, f) != (size_t)as) { fclose(f); return 0; }
-    if (fread(attn_wv[l], sizeof(float), as, f) != (size_t)as) { fclose(f); return 0; }
-    if (fread(attn_wo[l], sizeof(float), as, f) != (size_t)as) { fclose(f); return 0; }
-    if (fread(mlp_fc1[l], sizeof(float), ms, f) != (size_t)ms) { fclose(f); return 0; }
-    if (fread(mlp_fc2[l], sizeof(float), ms, f) != (size_t)ms) { fclose(f); return 0; }
-  }
-  fclose(f);
-  printf("weights loaded from %s\n", WEIGHT_FILE);
-  return 1;
-}
-
-int main(int argc, char **argv) {
-  load_config("config.yaml");
-  if (mg_mode == MG_MODE_GPU) gpu_check();
-
-  if (argc > 1) {
-    for (int i = 1; i < argc; i++)
-      load_dataset(argv[i]);
-  } else {
-    load_all_data("data");
-  }
-
-  int *doc_order = (int *)malloc(num_docs * sizeof(int));
-  for (int i = 0; i < num_docs; i++)
-    doc_order[i] = i;
-  shuffle_ints(doc_order, num_docs);
-  char (*docs_tmp)[MAX_DOC_LEN] = malloc((size_t)num_docs * MAX_DOC_LEN);
-  for (int i = 0; i < num_docs; i++)
-    memcpy(docs_tmp[i], docs[doc_order[i]], MAX_DOC_LEN);
-  memcpy(docs, docs_tmp, (size_t)num_docs * MAX_DOC_LEN);
-  free(docs_tmp);
-  free(doc_order);
-
-  printf("num docs: %d\n", num_docs);
-  build_tokenizer();
-  printf("vocab size: %d\n", vocab_size);
-  init_params();
-
-  int skip_training = load_weights();
-  if (!skip_training) {
-
-  float lr = 3e-3f, b1 = 0.9f, b2 = 0.999f, eps = 1e-8f;
-  float running_loss = 3.3f;
-  int num_steps = 20000;
-
-  for (int step = 0; step < num_steps; step++) {
-    char *doc = docs[step % num_docs];
-    int doc_len = (int)strlen(doc);
-
-    int tokens[MAX_DOC_LEN + 2], targets[BLOCK_SIZE];
-    tokens[0] = BOS;
-    for (int i = 0; i < doc_len; i++)
-      tokens[i + 1] = char_to_id(doc[i]);
-    tokens[doc_len + 1] = BOS;
-    int n = BLOCK_SIZE < (doc_len + 1) ? BLOCK_SIZE : (doc_len + 1);
-
-    memset(kv_keys, 0, sizeof(kv_keys));
-    memset(kv_vals, 0, sizeof(kv_vals));
-
-    float total_loss = 0;
-    float logits[MAX_CHARS + 1];
-    for (int pos = 0; pos < n; pos++) {
-      targets[pos] = tokens[pos + 1];
-      gpt_forward(tokens[pos], pos, logits, &saved[pos]);
-      softmax_fwd_precise(logits, vocab_size, saved_probs[pos]);
-      total_loss += -logf(saved_probs[pos][targets[pos]] + 1e-30f);
-    }
-    float loss = total_loss / n;
-
-    gpt_backward(n, tokens, targets);
-
-    {
-      float gnorm2 = 0;
-      int es2 = vocab_size * N_EMBD, ps2 = BLOCK_SIZE * N_EMBD;
-      int as2 = N_EMBD * N_EMBD, ms2 = MLP_DIM * N_EMBD;
-      for (int i = 0; i < es2; i++) gnorm2 += d_wte[i]*d_wte[i] + d_lm_head[i]*d_lm_head[i];
-      for (int i = 0; i < ps2; i++) gnorm2 += d_wpe[i]*d_wpe[i];
-      for (int l = 0; l < N_LAYER; l++) {
-        for (int i = 0; i < as2; i++)
-          gnorm2 += d_attn_wq[l][i]*d_attn_wq[l][i] + d_attn_wk[l][i]*d_attn_wk[l][i]
-                  + d_attn_wv[l][i]*d_attn_wv[l][i] + d_attn_wo[l][i]*d_attn_wo[l][i];
-        for (int i = 0; i < ms2; i++)
-          gnorm2 += d_mlp_fc1[l][i]*d_mlp_fc1[l][i] + d_mlp_fc2[l][i]*d_mlp_fc2[l][i];
-      }
-      float gnorm = sqrtf(gnorm2);
-      float clip = 1.0f;
-      if (gnorm > clip) {
-        float scale = clip / gnorm;
-        for (int i = 0; i < es2; i++) { d_wte[i]*=scale; d_lm_head[i]*=scale; }
-        for (int i = 0; i < ps2; i++) d_wpe[i]*=scale;
-        for (int l = 0; l < N_LAYER; l++) {
-          for (int i = 0; i < as2; i++) {
-            d_attn_wq[l][i]*=scale; d_attn_wk[l][i]*=scale;
-            d_attn_wv[l][i]*=scale; d_attn_wo[l][i]*=scale;
-          }
-          for (int i = 0; i < ms2; i++) { d_mlp_fc1[l][i]*=scale; d_mlp_fc2[l][i]*=scale; }
-        }
-      }
-    }
-    float lr_t =
-        lr * 0.5f * (1.0f + cosf((float)M_PI * step / (float)num_steps));
-    int es = vocab_size * N_EMBD, ps = BLOCK_SIZE * N_EMBD;
-    int as = N_EMBD * N_EMBD, ms = MLP_DIM * N_EMBD;
-    adam_update(wte, d_wte, adam_m_wte, adam_v_wte, es, lr_t, b1, b2, eps,
-                step);
-    adam_update(wpe, d_wpe, adam_m_wpe, adam_v_wpe, ps, lr_t, b1, b2, eps,
-                step);
-    adam_update(lm_head, d_lm_head, adam_m_lm, adam_v_lm, es, lr_t, b1, b2, eps,
-                step);
-    for (int i = 0; i < N_LAYER; i++) {
-      adam_update(attn_wq[i], d_attn_wq[i], adam_m_wq[i], adam_v_wq[i], as,
-                  lr_t, b1, b2, eps, step);
-      adam_update(attn_wk[i], d_attn_wk[i], adam_m_wk[i], adam_v_wk[i], as,
-                  lr_t, b1, b2, eps, step);
-      adam_update(attn_wv[i], d_attn_wv[i], adam_m_wv[i], adam_v_wv[i], as,
-                  lr_t, b1, b2, eps, step);
-      adam_update(attn_wo[i], d_attn_wo[i], adam_m_wo[i], adam_v_wo[i], as,
-                  lr_t, b1, b2, eps, step);
-      adam_update(mlp_fc1[i], d_mlp_fc1[i], adam_m_fc1[i], adam_v_fc1[i], ms,
-                  lr_t, b1, b2, eps, step);
-      adam_update(mlp_fc2[i], d_mlp_fc2[i], adam_m_fc2[i], adam_v_fc2[i], ms,
-                  lr_t, b1, b2, eps, step);
-    }
-
-    running_loss = running_loss * 0.99f + loss * 0.01f;
-    if ((step + 1) % 100 == 0 || step == 0 || step == num_steps - 1)
-      printf("step %4d / %4d | loss %.4f  (avg %.4f)\n",
-             step + 1, num_steps, loss, running_loss);
-  }
-
-  save_weights();
-  } /* end if (!skip_training) */
-
-  float temperature = 0.5f;
-  const float inv_t = 1.0f / temperature;
-
-  printf("\nmode: %s\n", mg_mode == MG_MODE_GPU ? MG_GPU_NAME : "CPU");
-  printf("parameters: %d\n", num_params);
-  printf("inference ready\n");
-
-  infer_pack_weights();
-
-  char input[512];
-  printf("\nchat mode (type /quit to exit, /mode gpu|cpu to switch)\n");
-
-  for (;;) {
-    printf("\n> ");
-    fflush(stdout);
-    if (!fgets(input, sizeof(input), stdin)) break;
-    trim(input);
-    if (input[0] == 0) continue;
-
-    if (strcmp(input, "/quit") == 0) {
-      printf("goodbye!\n");
-      break;
-    }
-    if (strncmp(input, "/mode", 5) == 0) {
-      char *arg = input + 5;
-      while (*arg == ' ') arg++;
-      if (strcmp(arg, "gpu") == 0) {
-        mg_mode = MG_MODE_GPU;
-        gpu_check();
-        printf("mode: %s\n", mg_mode == MG_MODE_GPU ? MG_GPU_NAME : "CPU");
-      } else if (strcmp(arg, "cpu") == 0) {
-        mg_mode = MG_MODE_CPU;
-        printf("mode: CPU\n");
-      } else {
-        printf("usage: /mode gpu|cpu\n");
-      }
-      continue;
-    }
-
-    int in_len = (int)strlen(input);
-    if (in_len > BLOCK_SIZE) in_len = BLOCK_SIZE;
-
-    int in_tokens[BLOCK_SIZE + 1];
-    in_tokens[0] = BOS;
-    for (int i = 0; i < in_len; i++) {
-      int id = char_to_id(input[i]);
-      in_tokens[i + 1] = (id >= 0) ? id : BOS;
-    }
-
-    memset(kv_keys, 0, sizeof(kv_keys));
-    memset(kv_vals, 0, sizeof(kv_vals));
-
-    int n = in_len + 1;
-    if (n > BLOCK_SIZE) n = BLOCK_SIZE;
-
-    float logits[LM_PAD_MAX];
-    for (int pos = 0; pos < n; pos++) {
-      gpt_forward_infer(in_tokens[pos], pos, logits);
-    }
-
-    int token_id = in_tokens[n - 1];
-    char buf[BLOCK_SIZE + 1] = {0};
-    int blen = 0;
-    for (int pos = n; pos < BLOCK_SIZE; pos++) {
-      gpt_forward_infer(token_id, pos, logits);
-      token_id = sample_logits(logits, vocab_size, lm_pad, inv_t);
-      if (token_id == BOS) break;
-      if (token_id < num_uchars) buf[blen++] = uchars_arr[token_id];
-    }
-    printf("MicroGPT: %s\n", buf);
-    memset(kv_keys, 0, sizeof(kv_keys));
-    memset(kv_vals, 0, sizeof(kv_vals));
-  }
-
-  long long N = 5000000LL;
-  long long emitted = 0;
-  int tok = BOS, pos = 0;
-  double t0 = now_s();
-
-  float logits[LM_PAD_MAX];
-
-  for (long long i = 0; i < N; i++) {
-    if (pos >= BLOCK_SIZE) { pos = 0; }
-    gpt_forward_infer(tok, pos, logits);
-    int nxt = sample_logits(logits, vocab_size, lm_pad, inv_t);
-    if (nxt == BOS) { tok = BOS; pos = 0; }
-    else { tok = nxt; pos++; }
-    emitted++;
-  }
-
-  double elapsed = now_s() - t0;
-  printf("  c fp32+%s %14.0f tok/sec\n",
-         mg_mode == MG_MODE_GPU ? MG_GPU_NAME : MG_SIMD_NAME,
-         emitted / elapsed);
-
-  free(wte);
-  free(d_wte);
-  free(adam_m_wte);
-  free(adam_v_wte);
-  free(wpe);
-  free(d_wpe);
-  free(adam_m_wpe);
-  free(adam_v_wpe);
-  free(lm_head);
-  free(d_lm_head);
-  free(adam_m_lm);
-  free(adam_v_lm);
-  for (int i = 0; i < N_LAYER; i++) {
-    free(attn_wq[i]);
-    free(d_attn_wq[i]);
-    free(adam_m_wq[i]);
-    free(adam_v_wq[i]);
-    free(attn_wk[i]);
-    free(d_attn_wk[i]);
-    free(adam_m_wk[i]);
-    free(adam_v_wk[i]);
-    free(attn_wv[i]);
-    free(d_attn_wv[i]);
-    free(adam_m_wv[i]);
-    free(adam_v_wv[i]);
-    free(attn_wo[i]);
-    free(d_attn_wo[i]);
-    free(adam_m_wo[i]);
-    free(adam_v_wo[i]);
-    free(mlp_fc1[i]);
-    free(d_mlp_fc1[i]);
-    free(adam_m_fc1[i]);
-    free(adam_v_fc1[i]);
-    free(mlp_fc2[i]);
-    free(d_mlp_fc2[i]);
-    free(adam_m_fc2[i]);
-    free(adam_v_fc2[i]);
-  }
-  MG_ALIGNED_FREE(pretok);
-  return 0;
-}
