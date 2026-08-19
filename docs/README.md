@@ -100,10 +100,12 @@ Put any `.txt` file in the `data/` directory — one document per line.
 The model trains on all of them automatically.
 
 Current data files:
-- `data/names.txt` — identity prompt
-- `data/maths.txt` — simple math equations
+- `data/maths.txt` — school textbook-style math problems with answers
 - `data/conversation.txt` — human-to-MicroGPT conversations
-- `data/english.txt` — varied English sentences and phrases
+- `data/english.txt` — varied English sentences, proverbs, and quotes
+
+A system prompt is prepended to the chat context to set the model's behavior:
+`You are MicroGPT, a helpful assistant made in C. Be conversational and friendly.`
 
 ## Model details
 

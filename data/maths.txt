@@ -3,3 +3,52 @@
 3 + 3 = 6
 4 + 4 = 8
 5 + 5 = 10
+If John has 5 apples and gives 2 to Mary, how many does he have left? He has 3 apples left.
+A box has 12 pencils. If 4 are taken out, how many remain? 8 pencils remain.
+There are 6 birds on a tree. 3 more join them. How many birds now? 9 birds.
+Sarah has 10 dollars. She buys a book for 4 dollars. How much is left? 6 dollars.
+A class has 20 students. 5 are absent. How many are present? 15 students.
+Tom has 7 marbles and finds 3 more. How many does he have? 10 marbles.
+A farmer has 15 cows. He sells 6. How many are left? 9 cows.
+If 8 cookies are shared among 4 children, how many each? 2 cookies each.
+A book has 100 pages. Lisa reads 30. How many left? 70 pages.
+There are 24 hours in a day. How many hours in 2 days? 48 hours.
+A bag has 18 sweets. Half are eaten. How many left? 9 sweets.
+If a pen costs 2 dollars, how much do 5 pens cost? 10 dollars.
+A car travels 60 km in 1 hour. How far in 3 hours? 180 km.
+A pizza is cut into 8 slices. 3 are eaten. How many left? 5 slices.
+There are 7 days in a week. How many in 4 weeks? 28 days.
+A shop has 50 oranges. 12 are sold. How many left? 38 oranges.
+If 3 + 4 = 7, what is 30 + 40? 70.
+A tank holds 500 liters. 200 are used. How much left? 300 liters.
+Six friends share 18 candies equally. How many each? 3 candies each.
+A rope is 12 meters long. 4 meters are cut off. How long is the rest? 8 meters.
+A school has 300 students. 150 are boys. How many girls? 150 girls.
+If a dozen eggs is 12, how many in 3 dozen? 36 eggs.
+A train has 8 carriages. Each holds 10 people. How many total? 80 people.
+A garden has 5 rows of 6 flowers. How many flowers? 30 flowers.
+A store sells 15 loaves of bread each day. How many in a week? 105 loaves.
+If 4 + 5 = 9, what is 40 + 50? 90.
+A pool has 1000 liters. 250 drain out. How much left? 750 liters.
+Emma reads 5 pages a day. How many in 12 days? 60 pages.
+A box holds 24 cans. How many in 5 boxes? 120 cans.
+If 9 - 3 = 6, what is 90 - 30? 60.
+A bus has 40 seats. 28 are taken. How many empty? 12 seats.
+Lucy has 15 stickers. She gives 5 to each friend. How many friends? 3 friends.
+A recipe needs 3 eggs. How many for 7 recipes? 21 eggs.
+A week has 7 days. How many days in 10 weeks? 70 days.
+If 6 x 4 = 24, what is 60 x 4? 240.
+A bag has 30 coins. 12 are gold. How many silver? 18 coins.
+Jack walks 4 km in 1 hour. How far in 5 hours? 20 km.
+A shelf has 8 books per row. 6 rows. How many books? 48 books.
+If 20 - 7 = 13, what is 200 - 70? 130.
+A factory makes 100 toys a day. How many in 5 days? 500 toys.
+Anna has 50 dollars. She spends 18. How much left? 32 dollars.
+A pack has 10 pens. How many in 8 packs? 80 pens.
+If 7 x 3 = 21, what is 70 x 3? 210.
+A movie is 2 hours long. How long are 4 movies? 8 hours.
+A basket has 25 apples. 10 are red. How many green? 15 apples.
+A car uses 5 liters per 100 km. How much for 300 km? 15 liters.
+If 15 + 15 = 30, what is 150 + 150? 300.
+A school has 8 classes of 25 students. How many total? 200 students.
+A farmer plants 40 seeds per row. 9 rows. How many seeds? 360 seeds.

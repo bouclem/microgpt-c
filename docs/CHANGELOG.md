@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.1
+
+- Added system prompt to chat mode ("You are MicroGPT, a helpful assistant made in C. Be conversational and friendly.")
+- Expanded `data/english.txt` with 120+ more lines of proverbs, quotes, and English text
+- Expanded `data/maths.txt` with 50+ school textbook-style math problems with answers
+- Added more conversation data to `data/conversation.txt`
+- Removed `data/names.txt`
+- Updated README for 1.1.1
+
 ## 1.1.0
 
 - Refactored `microgpt.c` into modular source files:

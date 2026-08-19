@@ -4,6 +4,10 @@ void run_chat(void) {
   float temperature = 0.5f;
   const float inv_t = 1.0f / temperature;
 
+  static const char sys_prompt[] =
+      "You are MicroGPT, a helpful assistant made in C. "
+      "Be conversational and friendly.";
+
   printf("\nmode: %s\n", mg_mode == MG_MODE_GPU ? MG_GPU_NAME : "CPU");
   printf("parameters: %d\n", num_params);
   printf("inference ready\n");
@@ -40,20 +44,25 @@ void run_chat(void) {
       continue;
     }
 
+    int sys_len = (int)strlen(sys_prompt);
+    if (sys_len > BLOCK_SIZE) sys_len = BLOCK_SIZE;
     int in_len = (int)strlen(input);
     if (in_len > BLOCK_SIZE) in_len = BLOCK_SIZE;
 
     int in_tokens[BLOCK_SIZE + 1];
     in_tokens[0] = BOS;
-    for (int i = 0; i < in_len; i++) {
+    int ti = 1;
+    for (int i = 0; i < sys_len && ti < BLOCK_SIZE; i++)
+      in_tokens[ti++] = char_to_id(sys_prompt[i]);
+    for (int i = 0; i < in_len && ti < BLOCK_SIZE; i++) {
       int id = char_to_id(input[i]);
-      in_tokens[i + 1] = (id >= 0) ? id : BOS;
+      in_tokens[ti++] = (id >= 0) ? id : BOS;
     }
 
     memset(kv_keys, 0, sizeof(kv_keys));
     memset(kv_vals, 0, sizeof(kv_vals));
 
-    int n = in_len + 1;
+    int n = ti;
     if (n > BLOCK_SIZE) n = BLOCK_SIZE;
 
     float logits[LM_PAD_MAX];
