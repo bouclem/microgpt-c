@@ -144,10 +144,11 @@ static int gpu_check(void) {
   return 1;
 }
 #else
-  #define MG_GPU_NAME "none"
+  #define MG_GPU_NAME "GPU (not compiled in)"
 static int gpu_check(void) {
   if (mg_mode == MG_MODE_GPU) {
     fprintf(stderr, "GPU mode not compiled in, falling back to CPU.\n");
+    fprintf(stderr, "Build with 'make gpu' to enable AMD ROCm/HIP support.\n");
     mg_mode = MG_MODE_CPU;
   }
   return 0;
@@ -255,7 +256,7 @@ static void build_tokenizer(void) {
 
 #define N_EMBD 16
 #define N_HEAD 4
-#define N_LAYER 10
+#define N_LAYER 15
 #define BLOCK_SIZE 16
 #define HEAD_DIM (N_EMBD / N_HEAD)
 #define MLP_DIM (4 * N_EMBD)

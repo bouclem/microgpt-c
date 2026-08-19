@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.4
+
+- Fixed `/mode gpu` in chat mode (now properly falls back to CPU with a message when GPU not compiled in)
+- Fixed GPU build on Windows with Python ROCm SDK (include path, platform define, linker flags)
+- Scaled model to ~48K parameters (N_LAYER 10 -> 15)
+- Added more conversation data to `data/conversation.txt`
+- Updated README for 1.0.4
+
 ## 1.0.3
 
 - Added weight saving/loading (`.weight` file)

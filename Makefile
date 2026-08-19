@@ -24,8 +24,10 @@ $(BIN): $(SRC)
 	$(CC) $(CFLAGS) -o $@ $< $(LDLIBS)
 
 # GPU build for AMD ROCm/HIP (requires ROCm installed)
+# On Windows with Python ROCm SDK, set ROCM_PATH if auto-detection fails
+ROCM_PATH ?= C:/Users/Utilisateur/AppData/Local/Programs/Python/Python312/Lib/site-packages/_rocm_sdk_devel
 gpu: $(SRC)
-	hipcc $(CFLAGS) -DMG_USE_HIP -o $(BIN) $< -lm -lhip_runtime
+	hipcc $(CFLAGS) -DMG_USE_HIP -D__HIP_PLATFORM_AMD__ -I"$(ROCM_PATH)/include" -L"$(ROCM_PATH)/lib" -o $(BIN).exe $< -lamdhip64
 
 run: $(BIN)
 	./$(BIN)

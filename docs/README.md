@@ -6,12 +6,12 @@ nothing beyond libc.
 
 This is a fork of [microgpt-c](https://github.com/vixhal-baraiya/microgpt-c).
 All credit for the original implementation goes to the original author.
-This fork adds: larger model (~32K params), multi-file data loading,
-chat mode, GPU support (AMD ROCm/HIP), and config.yaml.
+This fork adds: larger model (~48K params), multi-file data loading,
+chat mode, GPU support (AMD ROCm/HIP), weight saving, and config.yaml.
 
 ## Features
 
-- ~32K parameter transformer (10 layers, 16-dim embeddings, 4 heads)
+- ~48K parameter transformer (15 layers, 16-dim embeddings, 4 heads)
 - Trains on all `.txt` files in `data/` automatically
 - Saves weights to `.weight` — skips training on next launch
 - Interactive chat mode after training
@@ -106,8 +106,8 @@ Current data files:
 
 ## Model details
 
-- 10 transformer layers, 16-dim embeddings, 4 attention heads
-- ~32K parameters total
+- 15 transformer layers, 16-dim embeddings, 4 attention heads
+- ~48K parameters total
 - Character-level tokenization
 - RMS norm, squared ReLU activation, residual connections
 - Adam optimizer with cosine learning rate schedule
