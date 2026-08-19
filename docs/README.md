@@ -1,65 +1,76 @@
-# microGPT-C
+# microGPT-C (fork)
 
-The most atomic way to train and inference a GPT in pure, dependency-free C.
+A character-level GPT transformer in pure, dependency-free C.
+Forward pass, backprop, Adam optimizer, and sampling — all in one file,
+nothing beyond libc.
 
-A character-level transformer with forward pass, backprop, Adam and
-sampling, in one C file with nothing beyond libc. It trains on all `.txt`
-files in the `data/` directory in a couple of seconds and generates text.
+This is a fork of [microgpt-c](https://github.com/vixhal-baraiya/microgpt-c).
+All credit for the original implementation goes to the original author.
+This fork adds: larger model (~32K params), multi-file data loading,
+chat mode, GPU support (AMD ROCm/HIP), and config.yaml.
 
-## this is a fork of [microgpt-c](https://github.com/vixhal-baraiya/microgpt-c)
-so dont say it's mine, it's not !
-also i might modify and add more thing such as data or param
+## Features
 
-## Build and run
+- ~32K parameter transformer (10 layers, 16-dim embeddings, 4 heads)
+- Trains on all `.txt` files in `data/` automatically
+- Interactive chat mode after training
+- CPU (AVX2/NEON) and GPU (AMD ROCm/HIP) support
+- Runtime mode switching via CLI or config file
+- Pure C, no external dependencies
+
+## Quick start
 
 ```bash
 make run
 ```
 
-This trains on all `.txt` files in `data/` and drops you into chat mode.
+Trains on all `data/*.txt` files, then enters chat mode.
 
-Or run it directly on specific files:
+To train on specific files only:
 
 ```bash
 ./microgpt data/conversation.txt data/maths.txt
 ```
 
-Builds on macOS, Linux and Windows (MSYS2), on ARM64 with NEON and x86-64
-with AVX2. The Makefile picks the flags for the host.
+## Build
 
-### GPU mode (AMD ROCm/HIP)
+### CPU (default)
 
-To build with AMD GPU support via HIP/ROCm:
+```bash
+make
+```
+
+### GPU (AMD ROCm/HIP)
 
 ```bash
 make gpu
-./microgpt
 ```
 
-Requires ROCm installed. Set `mode: gpu` in `config.yaml` or use `/mode gpu`
-in chat mode to switch at runtime. Falls back to CPU if no GPU is found.
+Requires ROCm installed. Uses `hipcc` to compile with HIP runtime API.
+Falls back to CPU automatically if no AMD GPU is detected.
 
-### Configuration
+## Configuration
 
-Edit `config.yaml` to set the compute mode:
+`config.yaml` controls the compute mode at startup:
 
 ```yaml
-mode: cpu   # or gpu
+# microGPT-C configuration
+# mode: cpu or gpu (AMD ROCm/HIP)
+mode: cpu
 ```
 
-### Chat mode
+## Chat mode
 
-After training, you enter chat mode. Type anything to talk to MicroGPT.
+After training completes, you enter an interactive chat prompt.
 
-CLI commands:
+Commands:
 - `/quit` — exit chat mode
 - `/mode gpu` — switch to GPU mode
 - `/mode cpu` — switch to CPU mode
 
+Anything else is sent to MicroGPT as input.
+
 ```
-step 5000 / 20000 | loss 2.6036  (avg 2.2940)
-step 10000 / 20000 | loss 1.9639  (avg 2.2564)
-step 15000 / 20000 | loss 2.7007  (avg 2.2151)
 step 20000 / 20000 | loss 2.3463  (avg 2.2201)
 
 mode: CPU
@@ -74,20 +85,35 @@ goodbye!
   c fp32+AVX2     6927775 tok/sec
 ```
 
-## Notes
+## Data
 
-The model has ~32K parameters (10 layers, 16-dim embeddings, 4 heads)
-and generalises rather than memorises.
+Put any `.txt` file in the `data/` directory — one document per line.
+The model trains on all of them automatically.
+
+Current data files:
+- `data/names.txt` — names
+- `data/maths.txt` — simple math equations
+- `data/conversation.txt` — human-to-MicroGPT conversations
+
+## Model details
+
+- 10 transformer layers, 16-dim embeddings, 4 attention heads
+- ~32K parameters total
+- Character-level tokenization
+- RMS norm, squared ReLU activation, residual connections
+- Adam optimizer with cosine learning rate schedule
+- Gradient clipping at 1.0
 
 Training and inference use separate forward passes. `gpt_forward` stores
 activations for backprop; `gpt_forward_infer` is a specialised
 single-token path whose logits match it to within fp32 rounding.
-[docs/PERFORMANCE.md](docs/PERFORMANCE.md) covers how that path works and
-what limits it.
+See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for details.
 
-| machine | backend | tok/sec |
-| --- | --- | --- |
-| Apple M5 Pro | NEON | 10,168,430 |
-| AMD Ryzen 5 5600H | AVX2 | 6,927,775 |
+## License
 
-### this is a fork of [microgpt-c](https://github.com/vixhal-baraiya/microgpt-c)
+See [LICENSE](LICENSE).
+
+## Credits
+
+This is a fork of [microgpt-c](https://github.com/vixhal-baraiya/microgpt-c)
+by vixhal-baraiya. The original implementation is theirs.
