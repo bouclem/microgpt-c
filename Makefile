@@ -17,7 +17,7 @@ CFLAGS  ?= -O3 $(ARCHFLAGS) -ffast-math -Wall
 LDLIBS  := -lm
 BIN     := microgpt
 SRC     := src/microgpt.c
-DATA    := data/names.txt
+DATA    := data/names.txt data/maths.txt data/conversation.txt
 
 all: $(BIN)
 
@@ -25,7 +25,7 @@ $(BIN): $(SRC)
 	$(CC) $(CFLAGS) -o $@ $< $(LDLIBS)
 
 run: $(BIN)
-	./$(BIN) $(DATA)
+	./$(BIN)
 
 clean:
 	rm -rf $(BIN) *.o *.dSYM

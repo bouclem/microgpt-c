@@ -43,9 +43,53 @@
   #define MG_ALIGNED_ALLOC(a, n) _aligned_malloc((n), (a))
   #define MG_ALIGNED_FREE(p)     _aligned_free(p)
 #else
+  #include <dirent.h>
   #define MG_ALIGNED_ALLOC(a, n) aligned_alloc((a), (n))
   #define MG_ALIGNED_FREE(p)     free(p)
 #endif
+
+static int has_txt_ext(const char *name) {
+  int len = (int)strlen(name);
+  return len > 4 && strcmp(name + len - 4, ".txt") == 0;
+}
+
+static void load_dataset(const char *filename);
+
+static void load_all_data(const char *dir) {
+#ifdef _WIN32
+  char pattern[MAX_PATH];
+  snprintf(pattern, sizeof(pattern), "%s\\*", dir);
+  WIN32_FIND_DATA fd;
+  HANDLE h = FindFirstFileA(pattern, &fd);
+  if (h == INVALID_HANDLE_VALUE) {
+    fprintf(stderr, "Cannot open directory %s\n", dir);
+    exit(1);
+  }
+  do {
+    if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+    if (!has_txt_ext(fd.cFileName)) continue;
+    char path[MAX_PATH];
+    snprintf(path, sizeof(path), "%s/%s", dir, fd.cFileName);
+    load_dataset(path);
+  } while (FindNextFileA(h, &fd));
+  FindClose(h);
+#else
+  DIR *d = opendir(dir);
+  if (!d) {
+    fprintf(stderr, "Cannot open directory %s\n", dir);
+    exit(1);
+  }
+  struct dirent *ent;
+  while ((ent = readdir(d)) != NULL) {
+    if (ent->d_name[0] == '.') continue;
+    if (!has_txt_ext(ent->d_name)) continue;
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/%s", dir, ent->d_name);
+    load_dataset(path);
+  }
+  closedir(d);
+#endif
+}
 
 #ifdef MG_SIMD_AVX2
   #include <immintrin.h>
@@ -148,7 +192,7 @@ static void build_tokenizer(void) {
 
 #define N_EMBD 16
 #define N_HEAD 4
-#define N_LAYER 1
+#define N_LAYER 10
 #define BLOCK_SIZE 16
 #define HEAD_DIM (N_EMBD / N_HEAD)
 #define MLP_DIM (4 * N_EMBD)
@@ -1301,7 +1345,12 @@ static void adam_update(float *p, float *g, float *m, float *v, int sz,
 }
 
 int main(int argc, char **argv) {
-  load_dataset(argc > 1 ? argv[1] : "data/names.txt");
+  if (argc > 1) {
+    for (int i = 1; i < argc; i++)
+      load_dataset(argv[i]);
+  } else {
+    load_all_data("data");
+  }
 
   int *doc_order = (int *)malloc(num_docs * sizeof(int));
   for (int i = 0; i < num_docs; i++)
