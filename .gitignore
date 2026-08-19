@@ -3,3 +3,4 @@ microgpt
 *.o
 *.dSYM/
 *.exe
+*.weight

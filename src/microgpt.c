@@ -1407,6 +1407,61 @@ static void adam_update(float *p, float *g, float *m, float *v, int sz,
   }
 }
 
+#define WEIGHT_FILE ".weight"
+
+static void save_weights(void) {
+  FILE *f = fopen(WEIGHT_FILE, "wb");
+  if (!f) { fprintf(stderr, "Cannot save weights\n"); return; }
+  int es = vocab_size * N_EMBD, ps = BLOCK_SIZE * N_EMBD;
+  int as = N_EMBD * N_EMBD, ms = MLP_DIM * N_EMBD;
+  fwrite(&vocab_size, sizeof(int), 1, f);
+  fwrite(&num_uchars, sizeof(int), 1, f);
+  fwrite(&BOS, sizeof(int), 1, f);
+  fwrite(uchars_arr, sizeof(char), MAX_CHARS, f);
+  fwrite(wte, sizeof(float), es, f);
+  fwrite(wpe, sizeof(float), ps, f);
+  fwrite(lm_head, sizeof(float), es, f);
+  for (int l = 0; l < N_LAYER; l++) {
+    fwrite(attn_wq[l], sizeof(float), as, f);
+    fwrite(attn_wk[l], sizeof(float), as, f);
+    fwrite(attn_wv[l], sizeof(float), as, f);
+    fwrite(attn_wo[l], sizeof(float), as, f);
+    fwrite(mlp_fc1[l], sizeof(float), ms, f);
+    fwrite(mlp_fc2[l], sizeof(float), ms, f);
+  }
+  fclose(f);
+  printf("weights saved to %s\n", WEIGHT_FILE);
+}
+
+static int load_weights(void) {
+  FILE *f = fopen(WEIGHT_FILE, "rb");
+  if (!f) return 0;
+  int vs, nu, bos;
+  if (fread(&vs, sizeof(int), 1, f) != 1) { fclose(f); return 0; }
+  if (fread(&nu, sizeof(int), 1, f) != 1) { fclose(f); return 0; }
+  if (fread(&bos, sizeof(int), 1, f) != 1) { fclose(f); return 0; }
+  if (fread(uchars_arr, sizeof(char), MAX_CHARS, f) != MAX_CHARS) { fclose(f); return 0; }
+  vocab_size = vs;
+  num_uchars = nu;
+  BOS = bos;
+  int es = vocab_size * N_EMBD, ps = BLOCK_SIZE * N_EMBD;
+  int as = N_EMBD * N_EMBD, ms = MLP_DIM * N_EMBD;
+  if (fread(wte, sizeof(float), es, f) != (size_t)es) { fclose(f); return 0; }
+  if (fread(wpe, sizeof(float), ps, f) != (size_t)ps) { fclose(f); return 0; }
+  if (fread(lm_head, sizeof(float), es, f) != (size_t)es) { fclose(f); return 0; }
+  for (int l = 0; l < N_LAYER; l++) {
+    if (fread(attn_wq[l], sizeof(float), as, f) != (size_t)as) { fclose(f); return 0; }
+    if (fread(attn_wk[l], sizeof(float), as, f) != (size_t)as) { fclose(f); return 0; }
+    if (fread(attn_wv[l], sizeof(float), as, f) != (size_t)as) { fclose(f); return 0; }
+    if (fread(attn_wo[l], sizeof(float), as, f) != (size_t)as) { fclose(f); return 0; }
+    if (fread(mlp_fc1[l], sizeof(float), ms, f) != (size_t)ms) { fclose(f); return 0; }
+    if (fread(mlp_fc2[l], sizeof(float), ms, f) != (size_t)ms) { fclose(f); return 0; }
+  }
+  fclose(f);
+  printf("weights loaded from %s\n", WEIGHT_FILE);
+  return 1;
+}
+
 int main(int argc, char **argv) {
   load_config("config.yaml");
   if (mg_mode == MG_MODE_GPU) gpu_check();
@@ -1433,6 +1488,9 @@ int main(int argc, char **argv) {
   build_tokenizer();
   printf("vocab size: %d\n", vocab_size);
   init_params();
+
+  int skip_training = load_weights();
+  if (!skip_training) {
 
   float lr = 3e-3f, b1 = 0.9f, b2 = 0.999f, eps = 1e-8f;
   float running_loss = 3.3f;
@@ -1522,6 +1580,9 @@ int main(int argc, char **argv) {
       printf("step %4d / %4d | loss %.4f  (avg %.4f)\n",
              step + 1, num_steps, loss, running_loss);
   }
+
+  save_weights();
+  } /* end if (!skip_training) */
 
   float temperature = 0.5f;
   const float inv_t = 1.0f / temperature;

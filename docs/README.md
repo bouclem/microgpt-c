@@ -13,6 +13,7 @@ chat mode, GPU support (AMD ROCm/HIP), and config.yaml.
 
 - ~32K parameter transformer (10 layers, 16-dim embeddings, 4 heads)
 - Trains on all `.txt` files in `data/` automatically
+- Saves weights to `.weight` — skips training on next launch
 - Interactive chat mode after training
 - CPU (AVX2/NEON) and GPU (AMD ROCm/HIP) support
 - Runtime mode switching via CLI or config file
@@ -24,7 +25,15 @@ chat mode, GPU support (AMD ROCm/HIP), and config.yaml.
 make run
 ```
 
-Trains on all `data/*.txt` files, then enters chat mode.
+Trains on all `data/*.txt` files, saves weights to `.weight`, then enters chat mode.
+On subsequent runs, if `.weight` exists, training is skipped and chat starts instantly.
+
+To force retraining, delete `.weight`:
+
+```bash
+rm .weight
+make run
+```
 
 To train on specific files only:
 

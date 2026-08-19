@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.3
+
+- Added weight saving/loading (`.weight` file)
+  - After training, weights are saved to `.weight`
+  - On launch, if `.weight` exists, training is skipped and chat starts immediately
+  - Delete `.weight` to force retraining
+- Added way more conversation data to `data/conversation.txt`
+- Updated README for weight saving
+
 ## 1.0.2
 
 - Added CPU and GPU mode (AMD ROCm/HIP)
